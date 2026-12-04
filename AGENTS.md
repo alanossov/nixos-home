@@ -22,7 +22,7 @@ Hosts:
 
 | dir / attribute / hostname | machine | stateVersion |
 |---|---|---|
-| `rpi5-1` | Raspberry Pi 5, unit 1 | set at install (26.11) |
+| `rpi5-1` | Raspberry Pi 5, unit 1 | 26.05 (installed on 26.05, 2026-12) |
 
 Naming: `<model><variant>-<unit>` — same rule as the laptop repo's README.md. Name the hardware, not the role. Always `-1`.
 
@@ -61,7 +61,7 @@ Remote from the laptop (builds on the Pi): `docs/rpi5-install.md` § Updating.
 
 ## Gotchas
 
-- `nixos-raspberrypi` binary cache only hits when its nixpkgs pin matches ours. `inputs.nixpkgs.follows` with a different pin → vendor kernel compiles on the Pi (long). See `docs/rpi5-install.md` § nixpkgs pin.
+- `nixos-raspberrypi` cache only has kernels built on *its* nixpkgs rev → our `nixpkgs.follows = "nixos-raspberrypi/nixpkgs"`. Never point nixpkgs elsewhere or reverse the follows: vendor kernel + ZFS compile (hours). Release moves happen when they move. `docs/rpi5-install.md` § nixpkgs pin.
 - Generic aarch64 ISO (`nixos-graphical-…-aarch64-linux.iso`) is EFI/GRUB only — no Pi firmware, no U-Boot. Doesn't boot a stock Pi 5.
 
 ## Conventions

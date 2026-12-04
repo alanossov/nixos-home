@@ -6,7 +6,7 @@ NixOS configs for home machines. One flake per host directory; `/etc/nixos` on e
 
 | dir | machine | status |
 |---|---|---|
-| [`rpi5-1/`](rpi5-1/README.md) | Raspberry Pi 5 | installing (26.11) |
+| [`rpi5-1/`](rpi5-1/README.md) | Raspberry Pi 5 | installing (26.05) |
 
 ## Docs
 

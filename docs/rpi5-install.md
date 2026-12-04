@@ -1,4 +1,4 @@
-# Raspberry Pi 5: install NixOS 26.11
+# Raspberry Pi 5: install NixOS
 
 Written 2026-12-04, before the first install. Marked **verify** = not yet confirmed on hardware; fix this doc when it is.
 
@@ -32,7 +32,16 @@ Laptop has no aarch64 binfmt (`/proc/sys/fs/binfmt_misc/` checked 2026-12-04). A
 
 ```nix
 boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
+# Required too: flake nixConfig (--accept-flake-config) is ignored for
+# non-trusted users → without these, kernel + ZFS compile under qemu (hours;
+# 385 drvs vs 309 small ones with cache, checked 2026-12-04).
+nix.settings.extra-substituters = [ "https://nixos-raspberrypi.cachix.org" ];
+nix.settings.extra-trusted-public-keys = [
+  "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI="
+];
 ```
+
+Done 2026-12-04 in `hosts/sb14-1/default.nix`, marked Temporary. Check before building: `nix build --dry-run .#installerImages.rpi5 | grep linux_rpi` → kernel under "will be fetched", not "will be built". Remove all three after flashing.
 
 Skip this if building the image elsewhere / using path B.
 
@@ -47,7 +56,9 @@ nix --accept-flake-config build .#installerImages.rpi5
 ls result/sd-image/
 ```
 
-`--accept-flake-config` enables their cachix (`nixos-raspberrypi.cachix.org`) → kernel downloaded, not built under emulation. Expect `*.img.zst`.
+Expect `*.img.zst`. 2026-12-04 build: `main` @ 7920be4, nixpkgs **nixos-26.05** (their pin), kernel `linux_rpi-bcm2712-6.18.59`. Installer being 26.05 is fine; our config picks the release.
+
+Key injection used: `sed -i "s|# YOUR SSH PUB KEY HERE #|\"$(cat ~/.ssh/id_ed25519.pub)\"|" flake.nix` (fills root + `nixos`).
 
 Check the latest release first (https://github.com/nvmd/nixos-raspberrypi/releases, v1.20261108.0 at time of writing): if it ships a prebuilt rpi5 image, use that instead and skip A1/A2.
 
@@ -84,7 +95,7 @@ lsblk -o NAME,LABEL,FSTYPE,MOUNTPOINTS      # note labels of /boot/firmware and 
 cat /etc/nixos/*.nix 2>/dev/null            # if the installer left any
 ```
 
-Copy them to `rpi5-1/` here (scp to laptop), commit. Note: nixos-raspberrypi may set fileSystems itself; pdg137 uses labels `FIRMWARE` (vfat, `/boot/firmware`) and `NIXOS_SD` (ext4, `/`). **verify** against `lsblk` before trusting either.
+Copy them to `rpi5-1/` here (scp to laptop), commit. Note: nixos-raspberrypi may set fileSystems itself; installer image labels (flashed 2026-12-04): `FIRMWARE` (vfat, 1G, `/boot/firmware`) and `NIXOS_SD` (ext4, `/`, grows on first boot) — same as pdg137.
 
 ## A6. Minimal config (target for rpi5-1/)
 
@@ -102,11 +113,11 @@ Starting point — adjust after A5. Option names per nixos-raspberrypi README 20
   };
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     nixos-raspberrypi.url = "github:nvmd/nixos-raspberrypi/main";
-    # nixos-raspberrypi.inputs.nixpkgs.follows = "nixpkgs";  # see § nixpkgs pin
+    # Their exact nixpkgs rev → kernel always in their cache. See § nixpkgs pin.
+    nixpkgs.follows = "nixos-raspberrypi/nixpkgs";
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.11";
+      url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -148,15 +159,24 @@ Starting point — adjust after A5. Option names per nixos-raspberrypi README 20
     trusted-users = [ "aleks" ];   # lets remote builds/copies from the laptop work
   };
 
+  # aleks: sudo + SSH (key only). allan: sudo, local login only. root: no SSH.
   users.users.aleks = {
     isNormalUser = true;
     extraGroups = [ "wheel" "networkmanager" "video" ];
     openssh.authorizedKeys.keys = [ "ssh-ed25519 AAAA… aleks@sb14-1" ];
   };
+  users.users.allan = {
+    isNormalUser = true;
+    extraGroups = [ "wheel" "networkmanager" "video" ];
+  };
 
   services.openssh = {
     enable = true;
-    settings = { PasswordAuthentication = false; PermitRootLogin = "no"; };
+    settings = {
+      PasswordAuthentication = false;
+      PermitRootLogin = "no";
+      AllowUsers = [ "aleks" ];   # allan has a password but must not SSH
+    };
   };
   services.avahi = { enable = true; nssmdns4 = true; publish = { enable = true; addresses = true; }; };  # ssh aleks@rpi5-1.local
 
@@ -168,7 +188,7 @@ Starting point — adjust after A5. Option names per nixos-raspberrypi README 20
 
   environment.systemPackages = with pkgs; [ git vim htop ];
 
-  system.stateVersion = "26.11";   # install release; never bump
+  system.stateVersion = "26.05";   # install release; never bump
 }
 ```
 
@@ -183,7 +203,7 @@ nix-shell -p git
 git clone <this repo> /home/aleks/nixos-home    # after aleks exists, or clone as root and chown later
 cd /home/aleks/nixos-home/rpi5-1
 nixos-rebuild switch --flake .#rpi5-1 --accept-flake-config
-passwd aleks
+passwd aleks; passwd allan    # sudo needs them; allan logs in locally with it
 ln -sfn /home/aleks/nixos-home/rpi5-1 /etc/nixos   # replaces the installer's /etc/nixos — back it up first
 reboot
 ```
@@ -217,10 +237,17 @@ Risky changes (SSH, network, users): `nh os test` first — reboot recovers the 
 
 ## nixpkgs pin
 
-nixos-raspberrypi pins its own nixpkgs (moved to nixos-26.05 in v1.20260801.0; 26.11 status unknown). Its cachix only has kernels built against *its* pin.
+nixos-raspberrypi pins its own nixpkgs (`main` @ 7920be4, 2026-11-20: `nixos-26.05`). Its cachix only has kernels built against *that exact rev*.
 
-- No `follows` (default above): kernel/firmware from cache; rest of system from our 26.11. Two nixpkgs evaluated — slower eval, more disk. **Start here.**
-- `follows = "nixpkgs"`: one nixpkgs, but vendor kernel builds on the Pi (hours) unless their pin is already 26.11. Check: `nix flake metadata github:nvmd/nixos-raspberrypi/main | grep nixpkgs`.
+Decision 2026-12-04: **stay on their pin** (26.05) — `nixpkgs.follows = "nixos-raspberrypi/nixpkgs"`. One nixpkgs, cache always hits; `nix flake update` moves both in lockstep. Same-branch `nixos-raspberrypi.inputs.nixpkgs.follows = "nixpkgs"` rejected: our lock's 26.05 rev ≠ theirs → kernel hash differs → compile.
+
+Going to 26.11 early (rejected for now): `--override-input nixpkgs github:NixOS/nixpkgs/nixos-26.11` dry-run 2026-12-04 → `linux_rpi-bcm2712-6.18.59` + `zfs-kernel` under "will be built", 698 drvs.
+
+Moving to 26.11 later — once their releases say the pin moved (they took ~2 months for 26.05):
+1. `nix flake update` (lockstep; nothing else to edit) — home-manager URL → `release-26.11` too.
+2. `nix build --dry-run .#nixosConfigurations.rpi5-1.config.system.build.toplevel | grep linux_rpi` → must be "will be fetched".
+3. On the Pi: `nh os boot`, reboot. Old generation stays in the boot menu.
+4. `system.stateVersion` stays `26.05`.
 
 Note: their README says configs taking nixpkgs from the flake must set `system.stateVersion` explicitly — done above.
 
