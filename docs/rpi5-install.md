@@ -95,7 +95,13 @@ lsblk -o NAME,LABEL,FSTYPE,MOUNTPOINTS      # note labels of /boot/firmware and 
 cat /etc/nixos/*.nix 2>/dev/null            # if the installer left any
 ```
 
-Copy them to `rpi5-1/` here (scp to laptop), commit. Note: nixos-raspberrypi may set fileSystems itself; installer image labels (flashed 2026-12-04): `FIRMWARE` (vfat, 1G, `/boot/firmware`) and `NIXOS_SD` (ext4, `/`, grows on first boot) — same as pdg137.
+Copy them to `rpi5-1/` here (scp to laptop), commit.
+
+Done 2026-12-09 (installer at `10.1.1.134`, Pi 5 Model B Rev 1.0, 8 GB, 64 GB SD):
+- No key baked in → password from screen. `ssh` failed with "Permission denied" until `-o PubkeyAuthentication=no`: agent keys exhaust `MaxAuthTries` before password is tried. Pushed laptop key to root via `sshpass` once, then key login.
+- Use `nixos-generate-config --show-hardware-config --no-filesystems`. Without it, `/boot/firmware` (systemd automount) comes out as `device = "systemd-1"; fsType = "autofs"` — or twice (autofs + vfat) when mounted → eval error "already defined". fileSystems live in `configuration.nix`, by label.
+
+Note: nixos-raspberrypi may set fileSystems itself; installer image labels (flashed 2026-12-04): `FIRMWARE` (vfat, 1G, `/boot/firmware`) and `NIXOS_SD` (ext4, `/`, grows on first boot) — same as pdg137.
 
 ## A6. Minimal config (target for rpi5-1/)
 
@@ -196,15 +202,27 @@ Starting point — adjust after A5. Option names per nixos-raspberrypi README 20
 
 ## A7. Switch to it
 
-On the Pi (nh not installed yet → `nixos-rebuild`):
+Done 2026-12-09 — no git remote clone (would need a key on the Pi); rsync'd the working tree incl. `.git` from the laptop:
 
 ```bash
-nix-shell -p git
-git clone <this repo> /home/aleks/nixos-home    # after aleks exists, or clone as root and chown later
-cd /home/aleks/nixos-home/rpi5-1
+# laptop, repo root (staged-but-uncommitted files count: flake reads the git index)
+ssh root@<ip> mkdir -p /home/aleks
+rsync -a --delete ./ root@<ip>:/home/aleks/nixos-home/
+ssh root@<ip> 'chown -R root:root /home/aleks; rmdir /etc/nixos; ln -sfn /home/aleks/nixos-home/rpi5-1 /etc/nixos'
+```
+
+`chown root` needed: rsync keeps laptop uid 1000 = installer's `nixos` user → git "repository path … is not owned by current user" when root evaluates. Installer has no `git` binary; nix's built-in libgit2 suffices.
+
+On the Pi as root:
+
+```bash
+cd /etc/nixos
+nixos-rebuild test --flake .#rpi5-1 --accept-flake-config   # no boot entry; reboot = installer again
+passwd aleks; passwd allan
+# 2nd terminal: ssh aleks@<ip> must work before going on
 nixos-rebuild switch --flake .#rpi5-1 --accept-flake-config
-passwd aleks; passwd allan    # sudo needs them; allan logs in locally with it
-ln -sfn /home/aleks/nixos-home/rpi5-1 /etc/nixos   # replaces the installer's /etc/nixos — back it up first
+chown -R aleks:users /home/aleks
+tailscale up        # prints login URL
 reboot
 ```
 
@@ -216,10 +234,12 @@ nixos-rebuild switch --flake .#rpi5-1 --target-host root@<ip> --build-host root@
 
 ## Updating (after install)
 
-Normal: ssh in, update there.
+Normal: ssh in with agent forwarding (`-A`), update there. No private key on the Pi; git uses the laptop's agent for the session only. Remote is `git@github.com:…` (SSH), carried over by the rsync.
+
+⚠ `-A` forwards the whole laptop agent — today that includes the tplus work key (shared agent across profiles). Until per-profile agents exist: laptop repo `docs/ssh-issue.md`.
 
 ```bash
-ssh aleks@rpi5-1.local
+ssh -A aleks@rpi5-1          # tailnet; or rpi5-1.local on LAN
 cd ~/nixos-home && git pull
 nh os switch            # nh os switch -u = also bump flake.lock
 ```
