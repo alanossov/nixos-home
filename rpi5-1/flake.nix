@@ -23,7 +23,10 @@
         ({ nixos-raspberrypi, ... }: {
           imports = with nixos-raspberrypi.nixosModules; [
             raspberry-pi-5.base
-            raspberry-pi-5.page-size-16k
+            # raspberry-pi-5.page-size-16k: dropped 2026-12-09. Its jemalloc
+            # overlay (pageSizeKiB 16) rebuilds gtk3/firefox/mdbook/… — 415 drvs,
+            # not cached. Stock aarch64 jemalloc = 64 KiB pages, works on the 16K
+            # kernel (upstream issue #64 predates that default).
             raspberry-pi-5.display-vc4
           ];
         })

@@ -1,9 +1,31 @@
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 {
-  imports = [ ./hardware-configuration.nix ];
+  imports = [
+    ./hardware-configuration.nix
+    ./modules/desktop.nix
+    ./modules/firefox.nix
+    ./modules/brave.nix
+  ];
+
+  nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "brave";
 
   networking.hostName = "rpi5-1";
   networking.networkmanager.enable = true;
+  # Wi-Fi (wld0). SSID/PSK kept out of git: root-only env file on the Pi, e.g.
+  #   WIFI_SSID=…
+  #   WIFI_PSK=…
+  # Missing file → NetworkManager-ensure-profiles fails, wired unaffected.
+  # Wired stays usable (NM prefers it while plugged in).
+  networking.networkmanager.ensureProfiles = {
+    environmentFiles = [ "/var/lib/nm-wifi.env" ];
+    profiles.home-wifi = {
+      connection = { id = "home-wifi"; type = "wifi"; autoconnect = true; };
+      wifi = { mode = "infrastructure"; ssid = "$WIFI_SSID"; };
+      wifi-security = { key-mgmt = "wpa-psk"; psk = "$WIFI_PSK"; };
+      ipv4.method = "auto";
+      ipv6.method = "auto";
+    };
+  };
   time.timeZone = "Europe/Tallinn";
   boot.loader.raspberry-pi.bootloader = "kernel";   # README: recommended for new installs
 
@@ -60,7 +82,7 @@
     clean = { enable = true; extraArgs = "--keep 5 --keep-since 7d"; };   # SD space is small
   };
 
-  environment.systemPackages = with pkgs; [ git vim htop ];
+  environment.systemPackages = with pkgs; [ git vim htop fastfetch ];
 
   system.stateVersion = "26.05";   # install release; never bump
 }

@@ -18,6 +18,8 @@ NixOS option names evaluated against nixos-26.05 (laptop repo, 2026-12-04); `ser
 
 ## Recommendation
 
+Implemented 2026-12-09: XFCE, `rpi5-1/modules/desktop.nix`. No home-manager `xfconf.settings` yet.
+
 **XFCE**, unless the box ends up mostly headless.
 
 - Full desktop out of the box; little to assemble.
